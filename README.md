@@ -1,45 +1,47 @@
 # LanPad
 
+**將你的 Android 遊戲掌機／手機（＋任意藍牙／USB 手把）變成免 PC 設定的無線電腦手柄。**  
 **Turn your Android handheld or phone (+ any Bluetooth/USB controller) into a smart, zero-config wireless PC gamepad over LAN.**
 
+> 基於 [Razin-developer/openpad](https://github.com/Razin-developer/openpad)（MIT License）進行二次開發。  
 > Built on top of [Razin-developer/openpad](https://github.com/Razin-developer/openpad) (MIT License).
 
 ---
 
-## Why LanPad?
+## 為什麼選擇 LanPad？ / Why LanPad?
 
-- **Zero PC-side per-game config**: All your **Turbo (rapid-fire)**, **Macros**, **On-Screen Macro Buttons**, and **Gyro Aim** settings live on your Android device — take your setup to any Windows PC with a single portable `LanPad.exe`.
-- **Upgrade ordinary Android controllers**: Even an inexpensive Bluetooth or telescopic phone controller without built-in turbo, macros, gyro, or rumble gains **Turbo + Macros + Gyro-to-Right-Stick Aiming + Phone Haptic Rumble** when bridged through LanPad.
-- **Built for Android Handhelds & Phones**:
-  - **Physical Gamepad Passthrough** (AYN Odin, Retroid, Bluetooth/USB controllers) with **real-time visual sync** on the pad canvas.
-  - **Full Touchscreen Layouts** (Xbox, PS5, Symmetric) with custom drag/resize layout editor.
-  - **1-Tap OLED Black Mode** (`☀` / `🌙` button) to turn off the screen without disconnecting or sleeping.
-  - **Two-Step Macro Recorder & Overlapping Playback**: Record trigger combos (e.g., `BACK + A`), record actions, edit/re-record saved macros, and trigger them via combos or native on-screen buttons while keeping all other buttons live.
-  - **Button-Triggered Gyro-to-Right-Stick Aiming**: Angular-velocity (`TYPE_GYROSCOPE`) + Player-Space World Yaw ($\vec{\omega} \cdot \hat{g}$) with stationary drift calibration and radial anti-deadzone compensation.
-  - **LAN Auto-Discovery (LocalSend-style)**: No QR code or camera required — tap your PC from the auto-discovered list.
-  - **PC Connection & Rumble Test Panel**: Live button/axis telemetry and PC-to-device rumble testing, plus **Rumble Boost** on Android.
-  - **Bilingual UI**: Instant **繁體中文 / English** toggle on both PC and Android.
-
----
-
-## Quick Start
-
-1. **Windows PC**:
-   - Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) once (already installed if you use Sunshine / DS4Windows).
-   - Run portable `LanPad.exe` (no installation required). Click **Allow UDP Firewall** if your PC doesn't appear on LAN.
-2. **Android Handheld / Phone**:
-   - Install `LanPad.apk`.
-   - Connect to the same Wi-Fi (5 GHz recommended) and tap your PC in **ON THIS NETWORK**.
+- **電腦端完全零配置 / Zero PC-side per-game config**：所有**連發（Turbo）、宏錄製、螢幕宏按鈕、體感瞄準參數**全部儲存在手機／掌機端。換任何一台 Windows 電腦只要打開免安裝的單一 `LanPad.exe` 就能直接帶走整套設定。
+- **讓普通手把升級為精英手把 / Upgrade ordinary controllers**：就算是一般沒有連發、沒有宏、沒有陀螺儀、甚至**沒有震動馬達**的便宜手機藍牙／拉伸手把，透過手機中轉都能直接獲得**連發 + 宏 + 體感瞄準 + 手機震動回饋**。
+- **專為掌機與手機設計的細節 / Built for Handhelds & Phones**：
+  - **實體手把透傳與即時畫面同步**：完整讀取 Odin / Retroid / 外接藍牙與 USB 手把的搖桿、類比扳機與按鍵，並同步顯示在畫面上。
+  - **保留完整手機觸控佈局**：內建 Xbox / PS5 / 對稱佈局，支援拖拉、縮放與自訂配置。
+  - **一鍵 OLED 純黑省電模式**：點擊頂部 `☀` / `🌙` 按鈕即可關閉畫面顯示、不斷線持續運作。
+  - **兩步驟宏錄製與重疊操作**：先錄製觸發組合鍵（如 `BACK + A`），再錄製動作序列；播放宏時**不鎖死其他按鍵**，可同時走位與轉視角；支援在佈局編輯器內調整螢幕宏按鈕位置與大小。
+  - **按鍵觸發體感轉右搖桿（Gyro Aim）**：採用角速度（`TYPE_GYROSCOPE`）與重力水平偏航（$\vec{\omega} \cdot \hat{g}$），含靜止防飄移校準與徑向反死區補償（Anti-Deadzone），停手即穩；內建即時測試雷達圖。
+  - **區網自動發現（免掃碼）**：同 Wi-Fi 下打開直接點擊電腦卡片連線。
+  - **PC 端連線與震動測試面板**：可即時檢視手把數值並測試弱震／強震／自訂震動，Android 端支援**震動增強倍率**。
+  - **繁體中文／English 即時切換**：PC 端與 Android 端皆可一鍵切換語言。
 
 ---
 
-## Build from Source
+## 快速開始 / Quick Start
 
-- **Windows Portable `.exe`** (requires Rust):
+1. **Windows 電腦端 / Windows PC**：
+   - 首次使用若電腦未曾安裝過 Sunshine / DS4Windows，請先安裝一次 [ViGEmBus 驅動](https://github.com/nefarius/ViGEmBus/releases)（已裝過則免裝）。
+   - 前往 [Releases](https://github.com/MiaChaos/LanPad/releases) 下載單一免安裝的 **`LanPad.exe`** 雙擊執行；若區網找不到電腦，點擊視窗內的 **「放行 UDP 防火牆 / Allow UDP Firewall」**。
+2. **Android 掌機／手機端 / Android Handheld / Phone**：
+   - 前往 [Releases](https://github.com/MiaChaos/LanPad/releases) 下載安裝 **`LanPad.apk`**。
+   - 連上同一個 Wi-Fi（建議 5GHz），打開 App 點選「**區網自動發現**」中的電腦即可開玩。
+
+---
+
+## 從原始碼編譯 / Build from Source
+
+- **Windows 免安裝 `.exe`（需 Rust）**：
   ```powershell
   cargo build --release --bin LanPad
   ```
-- **Android `.apk`** (requires JDK 17/21 + Android SDK):
+- **Android `.apk`（需 JDK 17/21 + Android SDK）**：
   ```powershell
   cd android
   .\gradlew.bat assembleDebug
@@ -47,6 +49,6 @@
 
 ---
 
-## License
+## 授權 / License
 
-MIT — see [LICENSE](LICENSE).
+MIT — 詳見 [LICENSE](LICENSE)。
