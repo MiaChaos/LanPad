@@ -3,6 +3,10 @@
 **將你的 Android 遊戲掌機／手機（＋任意藍牙／USB 手把）變成免 PC 設定的無線電腦手柄。**  
 **Turn your Android handheld or phone (+ any Bluetooth/USB controller) into a smart, zero-config wireless PC gamepad over LAN.**
 
+<p align="center">
+  <img src="docs/screenshots/lanpad-demo.jpg" width="760" alt="LanPad running on Phone + Telescopic Controller (P2) and AYN Odin 3 Portal (P1)">
+</p>
+
 > 基於 [Razin-developer/openpad](https://github.com/Razin-developer/openpad)（MIT License）進行二次開發。  
 > Built on top of [Razin-developer/openpad](https://github.com/Razin-developer/openpad) (MIT License).
 
