@@ -53,6 +53,14 @@
 
 ---
 
+## 貢獻者 / Contributors
+
+- **[@MiaChaos](https://github.com/MiaChaos)** — Project Owner, Product Design & Hardware Testing (Odin 3 Portal / Android Controllers)
+- **Antigravity (Google DeepMind)** — Co-Developer, Feature Implementation & Architecture
+- **Upstream**: Based on [Razin-developer/openpad](https://github.com/Razin-developer/openpad)
+
+---
+
 ## 授權 / License
 
 MIT — 詳見 [LICENSE](LICENSE)。
