@@ -1,6 +1,7 @@
 use crate::pad::{Backend, Pad};
 use openpad_protocol::*;
 use std::net::{SocketAddr, UdpSocket};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -38,12 +39,14 @@ pub struct PlayerInfo {
     pub rtt_ms: u16,
     pub kind: PadKind,
     pub ip: String,
+    pub state: State,
 }
 
 pub struct Server {
     sock: UdpSocket,
     backend: Box<dyn Backend>,
     cfg: Config,
+    pin: AtomicU32,
     slots: Mutex<Vec<Option<Player>>>,
 }
 
@@ -65,7 +68,19 @@ impl Server {
         slots.iter().enumerate().filter_map(|(i, p)| p.as_ref().map(|p| PlayerInfo {
             slot: i, name: p.name.clone(), rtt_ms: p.rtt_ms, kind: p.kind,
             ip: p.shared.addr.lock().unwrap().ip().to_string(),
+            state: p.last,
         })).collect()
+    }
+
+    pub fn send_test_rumble(&self, slot: usize, large: u8, small: u8) {
+        let addr = {
+            let slots = self.slots.lock().unwrap();
+            let Some(Some(p)) = slots.get(slot) else { return };
+            *p.shared.rumble.lock().unwrap() = (large, small);
+            let a = *p.shared.addr.lock().unwrap();
+            a
+        };
+        self.send(&Packet::Rumble { large, small }, addr);
     }
 
     pub fn kick(&self, slot: usize) {
@@ -76,8 +91,13 @@ impl Server {
     }
 
     pub fn new(sock: UdpSocket, backend: Box<dyn Backend>, cfg: Config) -> Arc<Server> {
+        let pin = AtomicU32::new(cfg.pin);
         let slots = (0..cfg.max_players).map(|_| None).collect();
-        Arc::new(Server { sock, backend, cfg, slots: Mutex::new(slots) })
+        Arc::new(Server { sock, backend, cfg, pin, slots: Mutex::new(slots) })
+    }
+
+    pub fn set_pin(&self, pin: u32) {
+        self.pin.store(pin, Ordering::Relaxed);
     }
 
     fn send(&self, p: &Packet, to: SocketAddr) {
@@ -159,7 +179,7 @@ impl Server {
                             port: self.cfg.port,
                             players,
                             max_players: self.cfg.max_players as u8,
-                            pin_required: self.cfg.pin != 0,
+                            pin_required: self.pin.load(Ordering::Relaxed) != 0,
                             server_name: self.cfg.name.clone(),
                         },
                         from,
@@ -193,7 +213,8 @@ impl Server {
     }
 
     fn on_hello(&self, client_id: u32, pin: u32, name: String, kind: PadKind, from: SocketAddr) {
-        if self.cfg.pin != 0 && pin != self.cfg.pin {
+        let expected_pin = self.pin.load(Ordering::Relaxed);
+        if expected_pin != 0 && pin != expected_pin {
             return self.welcome(JoinStatus::BadPin, 0, 0, from);
         }
         let mut slots = self.slots.lock().unwrap();

@@ -1,99 +1,52 @@
-# OpenPad
+# LanPad
 
-**Turn Android phones into real game controllers for your Windows PC.** Up to four phones at once, over local Wi-Fi, using a small UDP protocol built for low latency.
+**Turn your Android handheld or phone (+ any Bluetooth/USB controller) into a smart, zero-config wireless PC gamepad over LAN.**
 
-<p align="center">
-  <img src="docs/screenshots/pad-ps5.png" width="640" alt="PS5 layout on the phone">
-</p>
+> Built on top of [Razin-developer/openpad](https://github.com/Razin-developer/openpad) (MIT License).
 
-## Features
+---
 
-| | |
-|---|---|
-| **Real controllers** | Each phone shows up in Windows as an **Xbox 360** or **DualShock 4** pad (via ViGEmBus), so any controller-aware game works |
-| **Multiplayer** | Up to **4 phones** at once, each with its own pad. A reconnecting phone gets its slot back. Optional PIN |
-| **Full controller** | Two analog sticks, A/B/X/Y, D-pad, LB/RB, LT/RT, Start/Back/Guide, L3/R3, all multitouch |
-| **Lock bumpers** | Double-tap LB or RB to hold it (sprint without holding a finger). Tap again to release |
-| **Analog triggers** | Touch near the top of LT/RT for a light pull, slide down for a hard pull |
-| **Tilt steering** | Turn the phone like a wheel to steer (left stick X). Range and direction adjustable |
-| **Rumble** | Game vibration comes back to the phone (Xbox pad). Haptic ticks and click sounds on press |
-| **Layouts** | Built-in **Xbox**, **PS5** and **Symmetric** layouts. Drag, resize and hide any control and save your own named layouts, per phone. Settings has a global **Small / Normal / Big** size and a fine slider |
-| **Easy pairing** | QR code, auto-discovery, or type the address. No internet, accounts or cloud needed |
-| **Server window** | `openpad-gui.exe` shows the QR code, address and live player list (ping, pad type) |
+## Why LanPad?
 
-## Quick start (Windows)
+- **Zero PC-side per-game config**: All your **Turbo (rapid-fire)**, **Macros**, **On-Screen Macro Buttons**, and **Gyro Aim** settings live on your Android device — take your setup to any Windows PC with a single portable `LanPad.exe`.
+- **Upgrade ordinary Android controllers**: Even an inexpensive Bluetooth or telescopic phone controller without built-in turbo, macros, gyro, or rumble gains **Turbo + Macros + Gyro-to-Right-Stick Aiming + Phone Haptic Rumble** when bridged through LanPad.
+- **Built for Android Handhelds & Phones**:
+  - **Physical Gamepad Passthrough** (AYN Odin, Retroid, Bluetooth/USB controllers) with **real-time visual sync** on the pad canvas.
+  - **Full Touchscreen Layouts** (Xbox, PS5, Symmetric) with custom drag/resize layout editor.
+  - **1-Tap OLED Black Mode** (`☀` / `🌙` button) to turn off the screen without disconnecting or sleeping.
+  - **Two-Step Macro Recorder & Overlapping Playback**: Record trigger combos (e.g., `BACK + A`), record actions, edit/re-record saved macros, and trigger them via combos or native on-screen buttons while keeping all other buttons live.
+  - **Button-Triggered Gyro-to-Right-Stick Aiming**: Angular-velocity (`TYPE_GYROSCOPE`) + Player-Space World Yaw ($\vec{\omega} \cdot \hat{g}$) with stationary drift calibration and radial anti-deadzone compensation.
+  - **LAN Auto-Discovery (LocalSend-style)**: No QR code or camera required — tap your PC from the auto-discovered list.
+  - **PC Connection & Rumble Test Panel**: Live button/axis telemetry and PC-to-device rumble testing, plus **Rumble Boost** on Android.
+  - **Bilingual UI**: Instant **繁體中文 / English** toggle on both PC and Android.
 
-1. Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) once and reboot.
-2. Download `openpad-gui.exe` (or the console `openpad-server.exe`) and `openpad.apk` from [Releases](https://github.com/Razin-developer/openpad/releases/latest).
-3. Run the server and allow it through the firewall. A QR code appears.
-4. Install the APK on your phone (same Wi-Fi), open it and tap **Scan QR**.
-5. Open `joy.cpl` to see the controller.
+---
 
-Step-by-step guide for a brand-new PC, with troubleshooting: **[docs/SETUP.md](docs/SETUP.md)**.
+## Quick Start
 
-Playing eFootball with two phones: **[docs/EFOOTBALL.md](docs/EFOOTBALL.md)**.
+1. **Windows PC**:
+   - Install [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) once (already installed if you use Sunshine / DS4Windows).
+   - Run portable `LanPad.exe` (no installation required). Click **Allow UDP Firewall** if your PC doesn't appear on LAN.
+2. **Android Handheld / Phone**:
+   - Install `LanPad.apk`.
+   - Connect to the same Wi-Fi (5 GHz recommended) and tap your PC in **ON THIS NETWORK**.
 
-If phones cannot connect, allow inbound UDP 26760:
+---
 
-```powershell
-netsh advfirewall firewall add rule name="OpenPad" dir=in action=allow protocol=UDP localport=26760
-```
+## Build from Source
 
-Internet is **not** needed. The PC and phones only have to be on the same local network (or use the PC's Mobile Hotspot). Use 5 GHz Wi-Fi, or Ethernet for the PC, for the lowest latency.
+- **Windows Portable `.exe`** (requires Rust):
+  ```powershell
+  cargo build --release --bin LanPad
+  ```
+- **Android `.apk`** (requires JDK 17/21 + Android SDK):
+  ```powershell
+  cd android
+  .\gradlew.bat assembleDebug
+  ```
 
-## Settings on the phone
-
-Pad type (Xbox 360 or DualShock 4, applies on next connect), haptics, click sounds, game rumble, analog triggers, tilt steering, floating sticks, stick dead zone and curve, control opacity.
-
-## Server options
-
-```
-openpad-server [--port N] [--pin 1234] [--name NAME] [--players 1-4] [--stats] [--no-qr] [--qr-invert] [--dry-run]
-openpad-gui    [--pin 1234] [--dry-run]
-```
-
-`--dry-run` runs without the driver. `openpad-testclient` is a fake phone for testing the PC side.
-
-## How it works
-
-```
-phone (Kotlin/Compose) ──UDP, 22-byte full-state packets, ≥60/s──▶ openpad-server (Rust) ──ViGEm──▶ virtual pad ──▶ game
-        ▲                                                                  │
-        └─────────────────────── rumble packets ◀──────────────────────────┘
-```
-
-- Every input packet carries the **complete** state, so a lost packet never leaves a button stuck.
-- Sequence numbers drop late packets. A silent phone is zeroed after 1 s and unplugged after 8 s.
-- Plain `std` UDP on a dedicated thread, no async runtime in the input path.
-
-Protocol spec: [docs/PROTOCOL.md](docs/PROTOCOL.md).
-
-## Build from source
-
-```powershell
-cargo build --release                      # target/release/openpad-server.exe, openpad-gui.exe
-cd android; ./gradlew.bat assembleDebug    # android/app/build/outputs/apk/debug/
-cargo test --workspace
-```
-
-Needs Rust, JDK 17+, and the Android SDK (platform 35).
-
-## Known limits
-
-- Windows PC only (needs ViGEmBus). Android only (iOS is not built).
-- Four pads maximum (Windows XInput limit).
-- DualShock 4 mode has no rumble yet (the driver crate lacks it), and no touchpad or gyro output.
-- Game and controller-speaker audio are not sent to the phone: virtual pads carry rumble only, and game sound stays on the PC.
-- ViGEmBus is retired upstream. It still works; a maintained backend is on the roadmap.
-
-## Roadmap
-
-Linux (uinput) backend, a maintained virtual-pad driver, DualShock 4 rumble and gyro, iOS.
-
-## Notes
-
-OpenPad is an independent implementation with its own protocol. It was inspired by projects like PadConnect but shares no code with them. ViGEmBus is by Nefarius Software Solutions (BSD-3-Clause).
+---
 
 ## License
 
-[MIT](LICENSE)
+MIT — see [LICENSE](LICENSE).

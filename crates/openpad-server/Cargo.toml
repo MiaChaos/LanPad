@@ -24,5 +24,9 @@ name = "openpad-gui"
 path = "src/gui.rs"
 
 [[bin]]
+name = "LanPad"
+path = "src/gui.rs"
+
+[[bin]]
 name = "openpad-testclient"
 path = "src/bin/testclient.rs"

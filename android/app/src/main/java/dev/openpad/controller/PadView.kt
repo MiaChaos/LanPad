@@ -4,8 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -51,7 +53,19 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
     val trig = mutableStateMapOf<String, Float>()
     /** Tilt steering, -1..1, added to the left stick X. */
     @Volatile var steer = 0f
+    /** Gyro-to-Right-Stick offsets, -32767..32767. */
+    @Volatile var gyroRx = 0
+    @Volatile var gyroRy = 0
+    var physical: PhysicalInput? = null
+    var gyroAim: GyroAim? = null
+    var macro: MacroEngine? = null
     var dpad by mutableIntStateOf(0)
+    // Combined visual state (touch + physical Odin/gamepad + gyro + turbo + macro)
+    var visButtons by mutableIntStateOf(0)
+    var visLt by mutableFloatStateOf(0f)
+    var visRt by mutableFloatStateOf(0f)
+    var visLs by mutableStateOf(Offset.Zero)
+    var visRs by mutableStateOf(Offset.Zero)
     private val owner = HashMap<Long, String>()
     private val lastDown = HashMap<String, Long>()
 
@@ -96,6 +110,15 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
                 if (locked[e.id] == true) { locked[e.id] = false; fb.release() }          // tap a locked bumper to release
                 else if (now - (lastDown[e.id] ?: 0) < 320) { locked[e.id] = true; held[e.id] = true; lastDown[e.id] = 0; fb.lock() } // double tap = lock
                 else { held[e.id] = true; lastDown[e.id] = now; fb.press() }
+            }
+            Kind.MACRO -> {
+                held[e.id] = true
+                fb.press()
+                val mId = e.id.removePrefix("MACRO:")
+                val m = macro?.macros?.firstOrNull { it.id == mId }
+                if (m != null) {
+                    if (macro?.playingMacroName == m.name) macro?.stopPlayback() else macro?.playMacro(m)
+                }
             }
             else -> { held[e.id] = true; fb.press() }
         }
@@ -144,19 +167,67 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
         return (v.x * k * 32767).toInt() to (-v.y * k * 32767).toInt()
     }
 
+    @Synchronized
     private fun push() {
         var b = dpad
         for ((id, bit) in bits) if (held[id] == true || locked[id] == true) b = b or bit
-        val (lx, ly) = axis("LS"); val (rx, ry) = axis("RS")
-        val lt = if (held["LT"] == true) (255 * (trig["LT"] ?: 1f)).toInt() else 0
-        val rt = if (held["RT"] == true) (255 * (trig["RT"] ?: 1f)).toInt() else 0
-        send(PadState(b, lt, rt, (lx + steer * 32767).toInt().coerceIn(-32767, 32767), ly, rx, ry))
+        val (tlx, tly) = axis("LS"); val (trx, try_) = axis("RS")
+        val tlt = if (held["LT"] == true) (255 * (trig["LT"] ?: 1f)).toInt() else 0
+        val trt = if (held["RT"] == true) (255 * (trig["RT"] ?: 1f)).toInt() else 0
+
+        val ph = physical
+        val rawButtons = b or (ph?.buttons ?: 0)
+        val rawLt = maxOf(tlt, ph?.lt ?: 0)
+        val rawRt = maxOf(trt, ph?.rt ?: 0)
+        val baseLx = ((tlx + (ph?.lx ?: 0)) + (steer * 32767f).toInt()).coerceIn(-32767, 32767)
+        val baseLy = (tly + (ph?.ly ?: 0)).coerceIn(-32767, 32767)
+        val stickRx = (trx + (ph?.rx ?: 0)).coerceIn(-32767, 32767)
+        val stickRy = (try_ + (ph?.ry ?: 0)).coerceIn(-32767, 32767)
+
+        val mac = macro
+        val rawSnapshot = PadState(rawButtons, rawLt, rawRt, baseLx, baseLy, stickRx, stickRy)
+        mac?.captureTriggerSample(rawButtons, rawLt, rawRt)
+        mac?.recordSample(rawSnapshot)
+        mac?.processTriggers(rawButtons, rawLt, rawRt)
+        gyroAim?.updateTriggerState(rawButtons, rawLt, rawRt)
+
+        val mOver = mac?.macroOverride
+        val mergedButtons = rawButtons or (mOver?.buttons ?: 0)
+        val mergedLt = maxOf(rawLt, mOver?.lt ?: 0)
+        val mergedRt = maxOf(rawRt, mOver?.rt ?: 0)
+        val mergedLx = (baseLx + (mOver?.lx ?: 0)).coerceIn(-32767, 32767)
+        val mergedLy = (baseLy + (mOver?.ly ?: 0)).coerceIn(-32767, 32767)
+        val mergedRx = (stickRx + (mOver?.rx ?: 0)).coerceIn(-32767, 32767)
+        val mergedRy = (stickRy + (mOver?.ry ?: 0)).coerceIn(-32767, 32767)
+
+        val (fb, flt, frt) = mac?.applyTurbo(mergedButtons, mergedLt, mergedRt) ?: Triple(mergedButtons, mergedLt, mergedRt)
+        val rxOut = if (prefs.gyroAimCombineStick) (mergedRx + gyroRx).coerceIn(-32767, 32767)
+        else if (gyroRx != 0 || gyroRy != 0) gyroRx else mergedRx
+        val ryOut = if (prefs.gyroAimCombineStick) (mergedRy + gyroRy).coerceIn(-32767, 32767)
+        else if (gyroRx != 0 || gyroRy != 0) gyroRy else mergedRy
+
+        val out = PadState(fb, flt, frt, mergedLx, mergedLy, rxOut, ryOut)
+        syncVisual(out)
+        send(out)
     }
 
-    /** Re-send state after something other than touch changed it (tilt). */
+    private fun syncVisual(st: PadState) {
+        visButtons = st.buttons
+        visLt = st.lt / 255f
+        visRt = st.rt / 255f
+        visLs = Offset(st.lx / 32767f, -st.ly / 32767f)
+        visRs = Offset(st.rx / 32767f, -st.ry / 32767f)
+    }
+
+    /** Re-send state after something other than touch changed it (tilt, physical, gyro, macro). */
     fun refresh() = push()
 
-    fun releaseAll() { owner.clear(); held.clear(); locked.clear(); stick.clear(); dpad = 0; push() }
+    fun releaseAll() {
+        owner.clear(); held.clear(); locked.clear(); stick.clear(); dpad = 0
+        physical?.reset()
+        macro?.stopPlayback()
+        push()
+    }
 }
 
 private fun DrawScope.label(tm: TextMeasurer, text: String, c: Offset, px: Float, color: Color) {
@@ -180,11 +251,20 @@ private fun DrawScope.psGlyph(id: String, c: Offset, r: Float, col: Color) {
 fun DrawScope.drawEl(e: El, tm: TextMeasurer, eng: PadEngine?, alpha: Float, ps: Boolean = false) {
     val c = Offset(e.x * size.width, e.y * size.height); val s = e.size * size.height; val r = s / 2
     val sw = (s * .025f).coerceAtLeast(1.5f)
-    val on = eng?.held?.get(e.id) == true
+    val bit = bits[e.id] ?: 0
+    val on = (eng?.held?.get(e.id) == true) ||
+        (bit != 0 && ((eng?.visButtons ?: 0) and bit) != 0) ||
+        (e.id == "LT" && (eng?.visLt ?: 0f) > 0.03f) ||
+        (e.id == "RT" && (eng?.visRt ?: 0f) > 0.03f)
     when (e.kind) {
         Kind.STICK -> {
+            val v = when {
+                eng == null -> Offset.Zero
+                e.id == "LS" -> if (eng.visLs != Offset.Zero) eng.visLs else (eng.stick[e.id] ?: Offset.Zero)
+                e.id == "RS" -> if (eng.visRs != Offset.Zero) eng.visRs else (eng.stick[e.id] ?: Offset.Zero)
+                else -> eng.stick[e.id] ?: Offset.Zero
+            }
             val o = if (eng?.origin?.containsKey(e.id) == true && eng.stick[e.id] != Offset.Zero && eng.stick[e.id] != null) eng.origin[e.id]!! else c
-            val v = eng?.stick?.get(e.id) ?: Offset.Zero
             drawCircle(C.surface.copy(alpha), r, o); drawCircle(C.rim.copy(alpha), r, o, style = Stroke(sw))
             drawCircle(C.rim.copy(alpha * .5f), r * .78f, o, style = Stroke(sw * .6f))
             val cap = o + v * r * .55f; val cr = r * .52f
@@ -192,7 +272,7 @@ fun DrawScope.drawEl(e: El, tm: TextMeasurer, eng: PadEngine?, alpha: Float, ps:
             drawCircle(if (v != Offset.Zero) C.accent.copy(alpha) else C.rim.copy(alpha), cr, cap, style = Stroke(sw * 1.2f))
         }
         Kind.DPAD -> {
-            val arm = s * .34f; val d = eng?.dpad ?: 0
+            val arm = s * .34f; val d = (eng?.dpad ?: 0) or ((eng?.visButtons ?: 0) and (Btn.UP or Btn.DOWN or Btn.LEFT or Btn.RIGHT))
             val cr = CornerRadius(arm * .3f)
             drawRoundRect(C.surface.copy(alpha), Offset(c.x - r, c.y - arm / 2), Size(s, arm), cr)
             drawRoundRect(C.surface.copy(alpha), Offset(c.x - arm / 2, c.y - r), Size(arm, s), cr)
@@ -208,11 +288,24 @@ fun DrawScope.drawEl(e: El, tm: TextMeasurer, eng: PadEngine?, alpha: Float, ps:
             val tl = Offset(c.x - s / 2, c.y - s * .2f); val sz = Size(s, s * .4f); val cr = CornerRadius(s * .12f)
             val fill = if (lk) C.accent else if (on) C.accent.copy(.35f) else C.surface
             drawRoundRect(fill.copy(fill.alpha * alpha), tl, sz, cr)
-            val lvl = eng?.trig?.get(e.id) ?: 0f
+            val lvl = when (e.id) {
+                "LT" -> eng?.visLt ?: 0f
+                "RT" -> eng?.visRt ?: 0f
+                else -> eng?.trig?.get(e.id) ?: 0f
+            }
             if (on && e.kind == Kind.TRIGGER && lvl < 1f) drawRoundRect(C.accent.copy(.55f), Offset(tl.x, tl.y + sz.height * (1 - lvl)), Size(sz.width, sz.height * lvl), cr)
             drawRoundRect((if (on || lk) C.accent else C.rim).copy(alpha), tl, sz, cr, style = Stroke(sw))
             val nm = if (ps) psText[e.id] ?: e.id else e.id
             label(tm, if (lk) "$nm  LOCK" else nm, c, s * .15f, if (lk) C.bg else C.text.copy(alpha))
+        }
+        Kind.MACRO -> {
+            val mName = e.label ?: e.id.removePrefix("MACRO:")
+            val playing = eng?.macro?.playingMacroName == mName
+            val active = on || playing
+            drawCircle(if (active) C.accent.copy(.9f * alpha) else C.surface.copy(alpha), r, c)
+            drawCircle(if (active) C.accent.copy(alpha) else C.accent.copy(alpha * .55f), r, c, style = Stroke(sw))
+            val txt = mName.take(6)
+            label(tm, txt, c, (r * .38f).coerceAtLeast(10f), if (active) C.bg else C.accent.copy(alpha))
         }
         Kind.BUTTON -> {
             val col = if (ps) psFace[e.id] else C.face[e.id]
