@@ -100,9 +100,18 @@ class MainActivity : ComponentActivity() {
                         delay(1500)
                     }
                 }
+                var lastHost by remember { mutableStateOf("") }
+                var lastPort by remember { mutableIntStateOf(Proto.PORT) }
+                var lastPin by remember { mutableIntStateOf(0) }
                 fun go(h: String, p: Int, pin: Int) {
+                    lastHost = h; lastPort = p; lastPin = pin
                     client.padType = prefs.padType
                     client.connect(h, p, pin)
+                }
+                fun syncPadType() {
+                    if (conn is Conn.Up && lastHost.isNotBlank() && client.padType != prefs.padType) {
+                        go(lastHost, lastPort, lastPin)
+                    }
                 }
 
                 // Tilt steering & Gyro Aim follow connection + play/gyro-test screen + settings.
@@ -146,7 +155,15 @@ class MainActivity : ComponentActivity() {
                     )
                     Screen.PLAY -> PlayScreen(
                         prefs.layout(layoutName), conn, engine, prefs, prefs.layouts(),
-                        onPick = { prefs.activeLayout = it; layoutName = it },
+                        onPick = { picked ->
+                            prefs.activeLayout = picked; layoutName = picked
+                            val l = prefs.layout(picked)
+                            val targetPad = if (l.style == "ps") 1 else 0
+                            if (prefs.padType != targetPad) {
+                                prefs.padType = targetPad
+                                syncPadType()
+                            }
+                        },
                         onEdit = { editing = prefs.layout(layoutName); screen = Screen.EDITOR },
                         onMacros = { macrosFrom = Screen.PLAY; screen = Screen.MACROS },
                         onGyroAim = { gyroFrom = Screen.PLAY; screen = Screen.GYRO_AIM },
@@ -160,7 +177,7 @@ class MainActivity : ComponentActivity() {
                         if (saved != null) { prefs.save(saved); prefs.activeLayout = saved.name; layoutName = saved.name }
                         screen = if (conn is Conn.Up) Screen.PLAY else Screen.LAYOUTS
                     }
-                    Screen.SETTINGS -> SettingsScreen(prefs) { screen = settingsFrom }
+                    Screen.SETTINGS -> SettingsScreen(prefs) { syncPadType(); screen = settingsFrom }
                     Screen.MACROS -> MacrosScreen(prefs, macroEngine!!, engine) { screen = macrosFrom }
                     Screen.GYRO_AIM -> GyroAimScreen(prefs, engine, gyroAim!!, onToggleEnabled = { gyroEnabledLive = it }) { screen = gyroFrom }
                 }

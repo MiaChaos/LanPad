@@ -28,6 +28,7 @@ struct Player {
     last_seen: Instant,
     seq: Option<u16>,
     last: State,
+    last_touch: TouchpadState,
     zeroed: bool,
     rtt_ms: u16,
 }
@@ -154,7 +155,8 @@ impl Server {
                 continue;
             }
             match Packet::decode(b) {
-                Ok(Packet::State { session, seq, state }) => self.on_state(session, seq, state, from),
+                Ok(Packet::State { session, seq, state }) => self.on_state(session, seq, state, TouchpadState::default(), from),
+                Ok(Packet::StateEx { session, seq, state, touch }) => self.on_state(session, seq, state, touch, from),
                 Ok(Packet::Hello { client_id, pin, name, pad }) => self.on_hello(client_id, pin, name, pad, from),
                 Ok(Packet::Ping { session, timestamp, rtt_ms }) => {
                     if let Some(p) = self.slots.lock().unwrap().iter_mut().flatten().find(|p| p.session == session) {
@@ -194,7 +196,7 @@ impl Server {
         self.send(&Packet::Welcome { status, slot, session, server_name: self.cfg.name.clone() }, to);
     }
 
-    fn on_state(&self, session: u32, seq: u16, state: State, from: SocketAddr) {
+    fn on_state(&self, session: u32, seq: u16, state: State, touch: TouchpadState, from: SocketAddr) {
         let mut slots = self.slots.lock().unwrap();
         let Some(p) = slots.iter_mut().flatten().find(|p| p.session == session) else { return };
         if p.seq.is_some_and(|s| !seq_newer(seq, s)) {
@@ -206,9 +208,10 @@ impl Server {
         // Follow the phone if its address changed (e.g. Wi-Fi roam); the
         // random session token is what authenticates it.
         *p.shared.addr.lock().unwrap() = from;
-        if p.last != state {
+        if p.last != state || p.last_touch != touch {
             p.last = state;
-            p.pad.update(&state);
+            p.last_touch = touch;
+            p.pad.update_ex(&state, &touch);
         }
     }
 
@@ -249,7 +252,7 @@ impl Server {
                 println!("+ {} joined as Player {} ({}, {:?})", name, i + 1, from.ip(), kind);
                 slots[i] = Some(Player {
                     shared, client_id, session, name, pad, kind, last_seen: Instant::now(),
-                    seq: None, last: State::default(), zeroed: true, rtt_ms: 0,
+                    seq: None, last: State::default(), last_touch: TouchpadState::default(), zeroed: true, rtt_ms: 0,
                 });
                 drop(slots);
                 self.welcome(JoinStatus::Ok, i as u8, session, from);

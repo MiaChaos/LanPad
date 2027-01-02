@@ -51,6 +51,7 @@ pub enum Kind {
     Bye = 7,
     Discover = 8,
     Announce = 9,
+    StateEx = 10,
 }
 
 impl Kind {
@@ -65,6 +66,7 @@ impl Kind {
             7 => Kind::Bye,
             8 => Kind::Discover,
             9 => Kind::Announce,
+            10 => Kind::StateEx,
             _ => return None,
         })
     }
@@ -113,6 +115,25 @@ pub struct State {
     pub ry: i16,
 }
 
+/// Dual-zone touchpad state for Steam Controller 2 / DS4 emulation.
+/// Left pad X is 0..959, Right pad X is 960..1919, Y is 0..942.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TouchpadState {
+    /// bit 0 = left down, bit 1 = right down, bit 2 = left click, bit 3 = right click.
+    pub flags: u8,
+    pub lx: u16,
+    pub ly: u16,
+    pub rx: u16,
+    pub ry: u16,
+}
+
+impl TouchpadState {
+    #[inline] pub fn left_down(self) -> bool { self.flags & 0x01 != 0 }
+    #[inline] pub fn right_down(self) -> bool { self.flags & 0x02 != 0 }
+    #[inline] pub fn left_click(self) -> bool { self.flags & 0x04 != 0 }
+    #[inline] pub fn right_click(self) -> bool { self.flags & 0x08 != 0 }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Packet {
     /// phone -> server. `client_id` is a random id persisted on the phone so
@@ -122,6 +143,8 @@ pub enum Packet {
     Welcome { status: JoinStatus, slot: u8, session: u32, server_name: String },
     /// phone -> server.
     State { session: u32, seq: u16, state: State },
+    /// phone -> server (with dual touchpad data).
+    StateEx { session: u32, seq: u16, state: State, touch: TouchpadState },
     /// server -> phone. Both motors 0 means "stop".
     Rumble { large: u8, small: u8 },
     /// phone -> server. `rtt_ms` is the phone's last measured round trip.
@@ -198,6 +221,7 @@ impl Packet {
             Packet::Hello { .. } => Kind::Hello,
             Packet::Welcome { .. } => Kind::Welcome,
             Packet::State { .. } => Kind::State,
+            Packet::StateEx { .. } => Kind::StateEx,
             Packet::Rumble { .. } => Kind::Rumble,
             Packet::Ping { .. } => Kind::Ping,
             Packet::Pong { .. } => Kind::Pong,
@@ -235,6 +259,22 @@ impl Packet {
                 o.extend_from_slice(&state.ly.to_le_bytes());
                 o.extend_from_slice(&state.rx.to_le_bytes());
                 o.extend_from_slice(&state.ry.to_le_bytes());
+            }
+            Packet::StateEx { session, seq, state, touch } => {
+                o.extend_from_slice(&session.to_le_bytes());
+                o.extend_from_slice(&seq.to_le_bytes());
+                o.extend_from_slice(&state.buttons.to_le_bytes());
+                o.push(state.lt);
+                o.push(state.rt);
+                o.extend_from_slice(&state.lx.to_le_bytes());
+                o.extend_from_slice(&state.ly.to_le_bytes());
+                o.extend_from_slice(&state.rx.to_le_bytes());
+                o.extend_from_slice(&state.ry.to_le_bytes());
+                o.push(touch.flags);
+                o.extend_from_slice(&touch.lx.to_le_bytes());
+                o.extend_from_slice(&touch.ly.to_le_bytes());
+                o.extend_from_slice(&touch.rx.to_le_bytes());
+                o.extend_from_slice(&touch.ry.to_le_bytes());
             }
             Packet::Rumble { large, small } => {
                 o.push(*large);
@@ -296,6 +336,26 @@ impl Packet {
                     ly: r.i16()?,
                     rx: r.i16()?,
                     ry: r.i16()?,
+                },
+            },
+            Kind::StateEx => Packet::StateEx {
+                session: r.u32()?,
+                seq: r.u16()?,
+                state: State {
+                    buttons: r.u16()?,
+                    lt: r.u8()?,
+                    rt: r.u8()?,
+                    lx: r.i16()?,
+                    ly: r.i16()?,
+                    rx: r.i16()?,
+                    ry: r.i16()?,
+                },
+                touch: TouchpadState {
+                    flags: r.u8()?,
+                    lx: r.u16()?,
+                    ly: r.u16()?,
+                    rx: r.u16()?,
+                    ry: r.u16()?,
                 },
             },
             Kind::Rumble => Packet::Rumble { large: r.u8()?, small: r.u8()? },

@@ -486,7 +486,7 @@ fun LayoutsScreen(prefs: Prefs, onBack: () -> Unit, onEdit: (Layout) -> Unit) {
         Header(t(lang, "觸控佈局", "LAYOUTS"), lang, onBack) { Button({ onEdit(prefs.layout(active).let { Layout("My layout", it.els, style = it.style) }) }) { Text(t(lang, "從目前複製新增", "New from current")) } }
         LazyColumn(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(list, key = { it.name }) { l ->
-                Surface(Modifier.fillMaxWidth().clickable { prefs.activeLayout = l.name; tick++ }, color = C.surface, shape = RoundedCornerShape(16.dp),
+                Surface(Modifier.fillMaxWidth().clickable { prefs.activeLayout = l.name; prefs.padType = if (l.style == "ps") 1 else 0; tick++ }, color = C.surface, shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, if (l.name == active) C.accent else C.rim)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

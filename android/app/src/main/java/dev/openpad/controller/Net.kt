@@ -19,6 +19,7 @@ object Proto {
     const val VERSION = 1
     const val HELLO = 1; const val WELCOME = 2; const val STATE = 3; const val RUMBLE = 4
     const val PING = 5; const val PONG = 6; const val BYE = 7; const val DISCOVER = 8; const val ANNOUNCE = 9
+    const val STATE_EX = 10
 
     fun packet(kind: Int, cap: Int = 32, body: ByteBuffer.() -> Unit = {}): ByteArray {
         val b = ByteBuffer.allocate(cap).order(ByteOrder.LITTLE_ENDIAN)
@@ -38,10 +39,18 @@ object Proto {
     }
 }
 
+/** Dual-zone touchpad state for Steam Controller 2 / DS4 emulation. */
+data class TouchpadState(
+    val flags: Int = 0, // bit0=L down, bit1=R down, bit2=L click, bit3=R click
+    val lx: Int = 0, val ly: Int = 0,
+    val rx: Int = 960, val ry: Int = 0,
+)
+
 /** Complete controller state; buttons use the XInput bit layout. */
 data class PadState(
     val buttons: Int = 0, val lt: Int = 0, val rt: Int = 0,
     val lx: Int = 0, val ly: Int = 0, val rx: Int = 0, val ry: Int = 0,
+    val touch: TouchpadState = TouchpadState(),
 )
 
 object Btn {
@@ -89,7 +98,7 @@ class PadClient(private val ctx: Context, private val clientId: Int, private val
     private var seq = 0
 
     fun connect(host: String, port: Int, pin: Int) {
-        close()
+        close(setIdle = false)
         _conn.value = Conn.Connecting
         // Socket setup (DNS for host names, binding to Wi-Fi) must stay off the UI thread.
         Thread({
@@ -106,13 +115,16 @@ class PadClient(private val ctx: Context, private val clientId: Int, private val
 
     fun update(s: PadState) { state = s; synchronized(lock) { lock.notify() } }
 
-    fun close() {
-        val s = sock ?: return
+    fun close(setIdle: Boolean = true) {
+        val s = sock ?: run {
+            if (setIdle) _conn.value = Conn.Idle
+            return
+        }
         if (session != 0) runCatching { s.send(pk(Proto.packet(Proto.BYE, 12) { putInt(session) })) }
         running = false; sock = null; session = 0
         synchronized(lock) { lock.notify() }
         runCatching { s.close() }
-        _conn.value = Conn.Idle
+        if (setIdle) _conn.value = Conn.Idle
     }
 
     private fun now() = System.nanoTime() / 1_000_000
@@ -135,11 +147,22 @@ class PadClient(private val ctx: Context, private val clientId: Int, private val
                     continue
                 }
                 val st = state
-                s.send(pk(Proto.packet(Proto.STATE, 32) {
-                    putInt(session); putShort((++seq).toShort()); putShort(st.buttons.toShort())
-                    put(st.lt.toByte()); put(st.rt.toByte())
-                    putShort(st.lx.toShort()); putShort(st.ly.toShort()); putShort(st.rx.toShort()); putShort(st.ry.toShort())
-                }))
+                if (padType == 1 || st.touch.flags != 0) {
+                    s.send(pk(Proto.packet(Proto.STATE_EX, 40) {
+                        putInt(session); putShort((++seq).toShort()); putShort(st.buttons.toShort())
+                        put(st.lt.toByte()); put(st.rt.toByte())
+                        putShort(st.lx.toShort()); putShort(st.ly.toShort()); putShort(st.rx.toShort()); putShort(st.ry.toShort())
+                        put(st.touch.flags.toByte())
+                        putShort(st.touch.lx.toShort()); putShort(st.touch.ly.toShort())
+                        putShort(st.touch.rx.toShort()); putShort(st.touch.ry.toShort())
+                    }))
+                } else {
+                    s.send(pk(Proto.packet(Proto.STATE, 32) {
+                        putInt(session); putShort((++seq).toShort()); putShort(st.buttons.toShort())
+                        put(st.lt.toByte()); put(st.rt.toByte())
+                        putShort(st.lx.toShort()); putShort(st.ly.toShort()); putShort(st.rx.toShort()); putShort(st.ry.toShort())
+                    }))
+                }
                 if (t - lastPing > 500) {
                     lastPing = t
                     s.send(pk(Proto.packet(Proto.PING, 16) { putInt(session); putInt(t.toInt()); putShort(rtt.toShort()) }))

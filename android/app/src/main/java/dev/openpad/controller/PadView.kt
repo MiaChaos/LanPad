@@ -51,6 +51,8 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
     val stick = mutableStateMapOf<String, Offset>()
     val origin = mutableStateMapOf<String, Offset>()
     val trig = mutableStateMapOf<String, Float>()
+    val tpPos = mutableStateMapOf<String, Offset>()
+    val tpClick = mutableStateMapOf<String, Boolean>()
     /** Tilt steering, -1..1, added to the left stick X. */
     @Volatile var steer = 0f
     /** Gyro-to-Right-Stick offsets, -32767..32767. */
@@ -77,6 +79,7 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
             val s = e.size * h; val c = center(e)
             val ok = when (e.kind) {
                 Kind.SHOULDER, Kind.TRIGGER -> kotlin.math.abs(p.x - c.x) <= s * .6f && kotlin.math.abs(p.y - c.y) <= s * .4f
+                Kind.TOUCHPAD -> kotlin.math.abs(p.x - c.x) <= s * .54f && kotlin.math.abs(p.y - c.y) <= s * .54f
                 else -> hypot(p.x - c.x, p.y - c.y) <= s * .5f * 1.18f
             }
             if (ok) return e
@@ -120,6 +123,19 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
                     if (macro?.playingMacroName == m.name) macro?.stopPlayback() else macro?.playMacro(m)
                 }
             }
+            Kind.TOUCHPAD -> {
+                val now = System.currentTimeMillis()
+                held[e.id] = true
+                updateTouchpad(e, p)
+                if (now - (lastDown[e.id] ?: 0) < 280) {
+                    tpClick[e.id] = true
+                    lastDown[e.id] = 0
+                    fb.lock()
+                } else {
+                    lastDown[e.id] = now
+                    fb.press()
+                }
+            }
             else -> { held[e.id] = true; fb.press() }
         }
         if (e.kind == Kind.TRIGGER) trigger(e, p)
@@ -131,11 +147,19 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
         trig[e.id] = if (prefs.analogTriggers) ((p.y - (e.y * h - s * .4f)) / (s * .8f)).coerceIn(.08f, 1f) else 1f
     }
 
+    private fun updateTouchpad(e: El, p: Offset) {
+        val s = e.size * h
+        val nx = ((p.x - (e.x * w - s / 2f)) / s).coerceIn(0f, 1f)
+        val ny = ((p.y - (e.y * h - s / 2f)) / s).coerceIn(0f, 1f)
+        tpPos[e.id] = Offset(nx, ny)
+    }
+
     private fun end(id: String) {
         val e = els.firstOrNull { it.id == id } ?: return
         when (e.kind) {
             Kind.STICK -> stick[id] = Offset.Zero
             Kind.DPAD -> { dpad = 0; held[id] = false }
+            Kind.TOUCHPAD -> { held[id] = false; tpPos.remove(id); tpClick[id] = false; fb.release() }
             else -> { if (held[id] == true) fb.release(); held[id] = false; trig[id] = 0f }
         }
     }
@@ -155,6 +179,7 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
                     (if (v.y > .38f) Btn.DOWN else 0) or (if (v.y < -.38f) Btn.UP else 0)
             }
             Kind.TRIGGER -> trigger(e, p)
+            Kind.TOUCHPAD -> updateTouchpad(e, p)
             else -> {}
         }
     }
@@ -206,7 +231,24 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
         val ryOut = if (prefs.gyroAimCombineStick) (mergedRy + gyroRy).coerceIn(-32767, 32767)
         else if (gyroRx != 0 || gyroRy != 0) gyroRy else mergedRy
 
-        val out = PadState(fb, flt, frt, mergedLx, mergedLy, rxOut, ryOut)
+        val lDown = held["TP_L"] == true
+        val rDown = held["TP_R"] == true
+        val lPos = tpPos["TP_L"] ?: Offset(0.5f, 0.5f)
+        val rPos = tpPos["TP_R"] ?: Offset(0.5f, 0.5f)
+        var tpFlags = 0
+        if (lDown) tpFlags = tpFlags or 0x01
+        if (rDown) tpFlags = tpFlags or 0x02
+        if (tpClick["TP_L"] == true) tpFlags = tpFlags or 0x04
+        if (tpClick["TP_R"] == true) tpFlags = tpFlags or 0x08
+        val touchState = TouchpadState(
+            flags = tpFlags,
+            lx = (lPos.x * 959f).toInt().coerceIn(0, 959),
+            ly = (lPos.y * 942f).toInt().coerceIn(0, 942),
+            rx = (960 + (rPos.x * 959f).toInt()).coerceIn(960, 1919),
+            ry = (rPos.y * 942f).toInt().coerceIn(0, 942),
+        )
+
+        val out = PadState(fb, flt, frt, mergedLx, mergedLy, rxOut, ryOut, touchState)
         syncVisual(out)
         send(out)
     }
@@ -223,7 +265,7 @@ class PadEngine(private val prefs: Prefs, private val fb: Feedback, private val 
     fun refresh() = push()
 
     fun releaseAll() {
-        owner.clear(); held.clear(); locked.clear(); stick.clear(); dpad = 0
+        owner.clear(); held.clear(); locked.clear(); stick.clear(); tpPos.clear(); tpClick.clear(); dpad = 0
         physical?.reset()
         macro?.stopPlayback()
         push()
@@ -297,6 +339,24 @@ fun DrawScope.drawEl(e: El, tm: TextMeasurer, eng: PadEngine?, alpha: Float, ps:
             drawRoundRect((if (on || lk) C.accent else C.rim).copy(alpha), tl, sz, cr, style = Stroke(sw))
             val nm = if (ps) psText[e.id] ?: e.id else e.id
             label(tm, if (lk) "$nm  LOCK" else nm, c, s * .15f, if (lk) C.bg else C.text.copy(alpha))
+        }
+        Kind.TOUCHPAD -> {
+            val tl = Offset(c.x - r, c.y - r); val sz = Size(s, s); val cr = CornerRadius(s * .14f)
+            val clicked = eng?.tpClick?.get(e.id) == true
+            val fill = if (clicked) C.accent.copy(.28f) else if (on) C.raised else C.surface
+            drawRoundRect(fill.copy(fill.alpha * alpha), tl, sz, cr)
+            drawRoundRect((if (clicked || on) C.accent else C.rim).copy(alpha), tl, sz, cr, style = Stroke(if (clicked) sw * 1.6f else sw))
+            drawLine(C.rim.copy(alpha * .45f), Offset(c.x - r * .7f, c.y), Offset(c.x + r * .7f, c.y), sw * .7f)
+            drawLine(C.rim.copy(alpha * .45f), Offset(c.x, c.y - r * .7f), Offset(c.x, c.y + r * .7f), sw * .7f)
+            val pos = eng?.tpPos?.get(e.id)
+            if (pos != null) {
+                val dot = Offset(tl.x + pos.x * s, tl.y + pos.y * s)
+                drawCircle(C.accent.copy(alpha * .25f), r * .26f, dot)
+                drawCircle(C.accent.copy(alpha), r * .11f, dot)
+            } else {
+                val lbl = if (e.id == "TP_L") "L PAD" else "R PAD"
+                label(tm, lbl, c, s * .11f, C.muted.copy(alpha * .7f))
+            }
         }
         Kind.MACRO -> {
             val mName = e.label ?: e.id.removePrefix("MACRO:")

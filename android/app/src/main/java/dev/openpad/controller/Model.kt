@@ -23,6 +23,7 @@ data class El(val id: String, val x: Float, val y: Float, val size: Float, val v
         id == "DPAD" -> Kind.DPAD
         id == "LB" || id == "RB" -> Kind.SHOULDER
         id == "LT" || id == "RT" -> Kind.TRIGGER
+        id == "TP_L" || id == "TP_R" -> Kind.TOUCHPAD
         id.startsWith("MACRO:") -> Kind.MACRO
         else -> Kind.BUTTON
     }
@@ -31,7 +32,7 @@ data class El(val id: String, val x: Float, val y: Float, val size: Float, val v
     val h get() = if (kind == Kind.SHOULDER || kind == Kind.TRIGGER) 0.4f else 1f
 }
 
-enum class Kind { STICK, DPAD, BUTTON, SHOULDER, TRIGGER, MACRO }
+enum class Kind { STICK, DPAD, BUTTON, SHOULDER, TRIGGER, TOUCHPAD, MACRO }
 
 data class Layout(val name: String, val els: List<El>, val builtin: Boolean = false, val style: String = "xbox") {
     fun toJson() = JSONObject().put("name", name).put("style", style).put("els", JSONArray(els.map {
@@ -56,23 +57,25 @@ data class Layout(val name: String, val els: List<El>, val builtin: Boolean = fa
             El("L3", .30f, .42f, .09f), El("R3", .74f, .50f, .09f),
         ), builtin = true)
 
-        val MIRROR = Layout("Symmetric", listOf(
-            El("LT", .10f, .10f, .30f), El("LB", .10f, .26f, .30f), El("RT", .90f, .10f, .30f), El("RB", .90f, .26f, .30f),
-            El("DPAD", .16f, .56f, .34f), El("LS", .36f, .74f, .40f), El("RS", .64f, .74f, .40f),
-            El("A", .88f, .72f, .17f), El("B", .935f, .56f, .17f), El("X", .825f, .56f, .17f), El("Y", .88f, .40f, .17f),
-            El("BACK", .43f, .38f, .10f), El("START", .57f, .38f, .10f), El("GUIDE", .50f, .22f, .11f),
-            El("L3", .27f, .56f, .09f), El("R3", .73f, .56f, .09f),
-        ), builtin = true)
-
         val PS5 = Layout("PS5", listOf(
             El("LT", .10f, .10f, .30f), El("LB", .10f, .26f, .30f), El("RT", .90f, .10f, .30f), El("RB", .90f, .26f, .30f),
             El("DPAD", .16f, .52f, .34f), El("LS", .36f, .74f, .40f), El("RS", .64f, .74f, .40f),
             El("A", .88f, .72f, .17f), El("B", .935f, .56f, .17f), El("X", .825f, .56f, .17f), El("Y", .88f, .40f, .17f),
-            El("BACK", .38f, .30f, .10f), El("START", .62f, .30f, .10f), El("GUIDE", .50f, .44f, .11f),
+            El("BACK", .26f, .22f, .10f), El("TP_L", .41f, .22f, .26f), El("TP_R", .59f, .22f, .26f), El("START", .74f, .22f, .10f),
+            El("GUIDE", .50f, .46f, .11f),
             El("L3", .27f, .56f, .09f), El("R3", .73f, .56f, .09f),
         ), builtin = true, style = "ps")
 
-        val BUILTIN = listOf(XBOX, PS5, MIRROR)
+        val PS5_PAD = Layout("PS5-實體手柄", listOf(
+            El("LT", .10f, .10f, .26f), El("LB", .10f, .22f, .26f), El("RT", .90f, .10f, .26f), El("RB", .90f, .22f, .26f),
+            El("BACK", .38f, .20f, .09f), El("GUIDE", .50f, .24f, .11f), El("START", .62f, .20f, .09f),
+            El("DPAD", .14f, .38f, .22f), El("LS", .36f, .42f, .24f), El("RS", .64f, .42f, .24f),
+            El("A", .87f, .44f, .12f), El("B", .92f, .35f, .12f), El("X", .82f, .35f, .12f), El("Y", .87f, .26f, .12f),
+            El("TP_L", .11f, .77f, .42f), El("TP_R", .89f, .77f, .42f),
+            El("L3", .43f, .60f, .08f), El("R3", .57f, .60f, .08f),
+        ), builtin = true, style = "ps")
+
+        val BUILTIN = listOf(XBOX, PS5, PS5_PAD)
     }
 }
 
