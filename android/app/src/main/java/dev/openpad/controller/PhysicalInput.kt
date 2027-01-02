@@ -147,22 +147,25 @@ class PhysicalInput(private val prefs: Prefs, private val onChanged: () -> Unit)
         KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT
     )
 
-    private fun keyBit(keyCode: Int): Int = when (keyCode) {
-        KeyEvent.KEYCODE_BUTTON_A -> Btn.A
-        KeyEvent.KEYCODE_BUTTON_B -> Btn.B
-        KeyEvent.KEYCODE_BUTTON_X -> Btn.X
-        KeyEvent.KEYCODE_BUTTON_Y -> Btn.Y
-        KeyEvent.KEYCODE_BUTTON_L1 -> Btn.LB
-        KeyEvent.KEYCODE_BUTTON_R1 -> Btn.RB
-        KeyEvent.KEYCODE_BUTTON_THUMBL -> Btn.L3
-        KeyEvent.KEYCODE_BUTTON_THUMBR -> Btn.R3
-        KeyEvent.KEYCODE_BUTTON_START -> Btn.START
-        KeyEvent.KEYCODE_BUTTON_SELECT -> Btn.BACK
-        KeyEvent.KEYCODE_BUTTON_MODE -> Btn.GUIDE
-        KeyEvent.KEYCODE_DPAD_UP -> Btn.UP
-        KeyEvent.KEYCODE_DPAD_DOWN -> Btn.DOWN
-        KeyEvent.KEYCODE_DPAD_LEFT -> Btn.LEFT
-        KeyEvent.KEYCODE_DPAD_RIGHT -> Btn.RIGHT
-        else -> 0
+    private fun keyBit(keyCode: Int): Int {
+        val swap = prefs.nintendoSwap
+        return when (keyCode) {
+            KeyEvent.KEYCODE_BUTTON_A -> if (swap) Btn.B else Btn.A
+            KeyEvent.KEYCODE_BUTTON_B -> if (swap) Btn.A else Btn.B
+            KeyEvent.KEYCODE_BUTTON_X -> if (swap) Btn.Y else Btn.X
+            KeyEvent.KEYCODE_BUTTON_Y -> if (swap) Btn.X else Btn.Y
+            KeyEvent.KEYCODE_BUTTON_L1 -> Btn.LB
+            KeyEvent.KEYCODE_BUTTON_R1 -> Btn.RB
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> Btn.L3
+            KeyEvent.KEYCODE_BUTTON_THUMBR -> Btn.R3
+            KeyEvent.KEYCODE_BUTTON_START -> Btn.START
+            KeyEvent.KEYCODE_BUTTON_SELECT -> Btn.BACK
+            KeyEvent.KEYCODE_BUTTON_MODE -> Btn.GUIDE
+            KeyEvent.KEYCODE_DPAD_UP -> Btn.UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> Btn.DOWN
+            KeyEvent.KEYCODE_DPAD_LEFT -> Btn.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> Btn.RIGHT
+            else -> 0
+        }
     }
 }

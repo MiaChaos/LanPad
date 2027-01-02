@@ -75,7 +75,15 @@ data class Layout(val name: String, val els: List<El>, val builtin: Boolean = fa
             El("L3", .43f, .60f, .08f), El("R3", .57f, .60f, .08f),
         ), builtin = true, style = "ps")
 
-        val BUILTIN = listOf(XBOX, PS5, PS5_PAD)
+        val SWITCH = Layout("Switch", listOf(
+            El("LT", .10f, .10f, .30f), El("LB", .10f, .26f, .30f), El("RT", .90f, .10f, .30f), El("RB", .90f, .26f, .30f),
+            El("LS", .15f, .56f, .40f), El("DPAD", .34f, .76f, .28f), El("RS", .66f, .74f, .40f),
+            El("B", .88f, .72f, .17f), El("A", .935f, .56f, .17f), El("Y", .825f, .56f, .17f), El("X", .88f, .40f, .17f),
+            El("BACK", .42f, .40f, .10f), El("START", .58f, .40f, .10f), El("GUIDE", .50f, .24f, .11f),
+            El("L3", .30f, .42f, .09f), El("R3", .74f, .50f, .09f),
+        ), builtin = true)
+
+        val BUILTIN = listOf(XBOX, PS5, PS5_PAD, SWITCH)
     }
 }
 
@@ -106,7 +114,9 @@ class Prefs(ctx: Context) {
     // Physical handheld & OLED battery saver
     var physicalGamepad get() = p.getBoolean("physPad", true); set(v) = p.edit().putBoolean("physPad", v).apply()
     var physicalDeadzone get() = p.getFloat("physDz", 0.06f); set(v) = p.edit().putFloat("physDz", v).apply()
+    var nintendoSwap get() = p.getBoolean("nintendoSwap", false); set(v) = p.edit().putBoolean("nintendoSwap", v).apply()
     var oledBlackMode get() = p.getBoolean("oledBlack", false); set(v) = p.edit().putBoolean("oledBlack", v).apply()
+    var activeProfile: String get() = p.getString("activeProfile", "Default") ?: "Default"; set(v) = p.edit().putString("activeProfile", v).apply()
 
     // Button-triggered Gyro-to-Right-Stick aiming
     var gyroAimEnabled get() = p.getBoolean("gyroAim", false); set(v) = p.edit().putBoolean("gyroAim", v).apply()
@@ -140,6 +150,143 @@ class Prefs(ctx: Context) {
     fun save(l: Layout) { File(dir, safe(l.name) + ".json").writeText(l.toJson().toString()) }
     fun delete(name: String) { File(dir, safe(name) + ".json").delete() }
     private fun safe(n: String) = n.replace(Regex("[^A-Za-z0-9 _-]"), "_")
+
+    // Per-game quick profiles
+    private val profilesFile = File(ctx.filesDir, "profiles.json")
+
+    fun profiles(): List<PadProfile> {
+        val list = if (profilesFile.exists()) {
+            runCatching {
+                val arr = JSONArray(profilesFile.readText())
+                (0 until arr.length()).map { PadProfile.fromJson(arr.getJSONObject(it)) }
+            }.getOrDefault(emptyList())
+        } else emptyList()
+        return if (list.isNotEmpty()) list else listOf(captureProfile("Default")).also { saveProfiles(it) }
+    }
+
+    private fun saveProfiles(list: List<PadProfile>) {
+        profilesFile.writeText(JSONArray(list.map { it.toJson() }).toString())
+    }
+
+    fun captureProfile(name: String): PadProfile = PadProfile(
+        name = name,
+        layoutName = activeLayout,
+        padType = padType,
+        nintendoSwap = nintendoSwap,
+        oledBlackMode = oledBlackMode,
+        gyroAimEnabled = gyroAimEnabled,
+        gyroAimTrigger = gyroAimTrigger,
+        gyroAimToggleMode = gyroAimToggleMode,
+        gyroAimSensX = gyroAimSensX,
+        gyroAimSensY = gyroAimSensY,
+        gyroAimAntiDeadzone = gyroAimAntiDeadzone,
+        gyroAimSmoothing = gyroAimSmoothing,
+        gyroAimInvertX = gyroAimInvertX,
+        gyroAimInvertY = gyroAimInvertY,
+        turboButtons = turboButtons.toList(),
+        turboRateHz = turboRateHz,
+        turboToggleMode = turboToggleMode,
+    )
+
+    fun saveProfile(prof: PadProfile) {
+        val list = profiles().toMutableList()
+        val idx = list.indexOfFirst { it.name == prof.name }
+        if (idx >= 0) list[idx] = prof else list.add(prof)
+        saveProfiles(list)
+    }
+
+    fun switchProfile(targetName: String) {
+        saveProfile(captureProfile(activeProfile))
+        val target = profiles().firstOrNull { it.name == targetName } ?: return
+        activeProfile = target.name
+        activeLayout = target.layoutName
+        padType = target.padType
+        nintendoSwap = target.nintendoSwap
+        oledBlackMode = target.oledBlackMode
+        gyroAimEnabled = target.gyroAimEnabled
+        gyroAimTrigger = target.gyroAimTrigger
+        gyroAimToggleMode = target.gyroAimToggleMode
+        gyroAimSensX = target.gyroAimSensX
+        gyroAimSensY = target.gyroAimSensY
+        gyroAimAntiDeadzone = target.gyroAimAntiDeadzone
+        gyroAimSmoothing = target.gyroAimSmoothing
+        gyroAimInvertX = target.gyroAimInvertX
+        gyroAimInvertY = target.gyroAimInvertY
+        turboButtons = target.turboButtons.toSet()
+        turboRateHz = target.turboRateHz
+        turboToggleMode = target.turboToggleMode
+    }
+
+    fun deleteProfile(name: String) {
+        val list = profiles().filterNot { it.name == name }
+        if (list.isEmpty()) return
+        saveProfiles(list)
+        if (activeProfile == name) switchProfile(list.first().name)
+    }
+}
+
+data class PadProfile(
+    val name: String,
+    val layoutName: String = "Xbox",
+    val padType: Int = 0,
+    val nintendoSwap: Boolean = false,
+    val oledBlackMode: Boolean = false,
+    val gyroAimEnabled: Boolean = false,
+    val gyroAimTrigger: String = "LT",
+    val gyroAimToggleMode: Boolean = false,
+    val gyroAimSensX: Float = 1.8f,
+    val gyroAimSensY: Float = 1.5f,
+    val gyroAimAntiDeadzone: Float = 0.14f,
+    val gyroAimSmoothing: Float = 0.35f,
+    val gyroAimInvertX: Boolean = false,
+    val gyroAimInvertY: Boolean = false,
+    val turboButtons: List<String> = emptyList(),
+    val turboRateHz: Int = 12,
+    val turboToggleMode: Boolean = false,
+) {
+    fun toJson() = JSONObject()
+        .put("name", name)
+        .put("layout", layoutName)
+        .put("padType", padType)
+        .put("nintendoSwap", nintendoSwap)
+        .put("oled", oledBlackMode)
+        .put("gyroAim", gyroAimEnabled)
+        .put("gyroTrig", gyroAimTrigger)
+        .put("gyroToggle", gyroAimToggleMode)
+        .put("gyroSX", gyroAimSensX.toDouble())
+        .put("gyroSY", gyroAimSensY.toDouble())
+        .put("gyroADz", gyroAimAntiDeadzone.toDouble())
+        .put("gyroSm", gyroAimSmoothing.toDouble())
+        .put("gyroIX", gyroAimInvertX)
+        .put("gyroIY", gyroAimInvertY)
+        .put("turbo", JSONArray(turboButtons))
+        .put("turboHz", turboRateHz)
+        .put("turboToggle", turboToggleMode)
+
+    companion object {
+        fun fromJson(j: JSONObject): PadProfile {
+            val tb = j.optJSONArray("turbo") ?: JSONArray()
+            return PadProfile(
+                name = j.optString("name", "Default"),
+                layoutName = j.optString("layout", "Xbox"),
+                padType = j.optInt("padType", 0),
+                nintendoSwap = j.optBoolean("nintendoSwap", false),
+                oledBlackMode = j.optBoolean("oled", false),
+                gyroAimEnabled = j.optBoolean("gyroAim", false),
+                gyroAimTrigger = j.optString("gyroTrig", "LT"),
+                gyroAimToggleMode = j.optBoolean("gyroToggle", false),
+                gyroAimSensX = j.optDouble("gyroSX", 1.8).toFloat(),
+                gyroAimSensY = j.optDouble("gyroSY", 1.5).toFloat(),
+                gyroAimAntiDeadzone = j.optDouble("gyroADz", 0.14).toFloat(),
+                gyroAimSmoothing = j.optDouble("gyroSm", 0.35).toFloat(),
+                gyroAimInvertX = j.optBoolean("gyroIX", false),
+                gyroAimInvertY = j.optBoolean("gyroIY", false),
+                turboButtons = (0 until tb.length()).map { tb.getString(it) },
+                turboRateHz = j.optInt("turboHz", 12),
+                turboToggleMode = j.optBoolean("turboToggle", false),
+            )
+        }
+    }
 }
 
 /** Haptic ticks, click sounds, and game-rumble playback on the phone. */

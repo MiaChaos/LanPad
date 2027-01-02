@@ -54,7 +54,7 @@ private fun Header(text: String, lang: String, back: (() -> Unit)? = null, trail
 fun ConnectScreen(
     found: List<Found>, conn: Conn, prefs: Prefs,
     onConnect: (String, Int, Int) -> Unit, onScan: () -> Unit,
-    onLayouts: () -> Unit, onMacros: () -> Unit, onGyroAim: () -> Unit, onSettings: () -> Unit,
+    onLayouts: () -> Unit, onMacros: () -> Unit, onGyroAim: () -> Unit, onProfiles: () -> Unit, onSettings: () -> Unit,
 ) {
     var host by remember { mutableStateOf(prefs.host) }
     var pin by remember { mutableStateOf("") }
@@ -91,8 +91,9 @@ fun ConnectScreen(
                 if (conn is Conn.Failed) Text(conn.reason, color = C.danger, fontSize = 13.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                TextButton(onClick = onGyroAim) { Text(t(lang, "體感瞄準", "Gyro Aim"), color = C.accent) }
-                TextButton(onClick = onMacros) { Text(t(lang, "連發與宏", "Macros"), color = C.accent) }
+                TextButton(onClick = onProfiles) { Text(t(lang, "設定檔", "Profiles"), color = C.accent) }
+                TextButton(onClick = onGyroAim) { Text(t(lang, "體感", "Gyro"), color = C.accent) }
+                TextButton(onClick = onMacros) { Text(t(lang, "宏", "Macros"), color = C.accent) }
                 TextButton(onClick = onLayouts) { Text(t(lang, "佈局", "Layouts"), color = C.muted) }
                 TextButton(onClick = onSettings) { Text(t(lang, "設定", "Settings"), color = C.muted) }
             }
@@ -141,11 +142,14 @@ fun parseHost(s: String): Pair<String, Int> {
 @Composable
 fun PlayScreen(
     layout: Layout, conn: Conn, engine: PadEngine, prefs: Prefs, layouts: List<Layout>,
-    onPick: (String) -> Unit, onEdit: () -> Unit, onMacros: () -> Unit, onGyroAim: () -> Unit, onSettings: () -> Unit, onDisconnect: () -> Unit,
+    onPick: (String) -> Unit, onSwitchProfile: (String) -> Unit, onProfiles: () -> Unit,
+    onEdit: () -> Unit, onMacros: () -> Unit, onGyroAim: () -> Unit, onSettings: () -> Unit, onDisconnect: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
-    var oledBlack by remember { mutableStateOf(prefs.oledBlackMode) }
+    var oledBlack by remember(prefs.oledBlackMode) { mutableStateOf(prefs.oledBlackMode) }
     val lang = prefs.lang
+    val profiles = remember(menu) { prefs.profiles() }
+    val activeProf = prefs.activeProfile
     val scaled = layout.copy(
         els = layout.els.map { it.copy(size = it.size * prefs.scale) } +
             (engine.macro?.toEls()?.map { it.copy(size = it.size * prefs.scale) } ?: emptyList())
@@ -196,6 +200,14 @@ fun PlayScreen(
                     )
                 }
                 DropdownMenu(menu, { menu = false }) {
+                    profiles.forEach { pr ->
+                        DropdownMenuItem(
+                            text = { Text((if (pr.name == activeProf) "★ " else "    ") + pr.name, color = if (pr.name == activeProf) C.accent else C.text) },
+                            onClick = { menu = false; onSwitchProfile(pr.name) },
+                        )
+                    }
+                    DropdownMenuItem(text = { Text(t(lang, "管理設定檔…", "Manage Profiles…"), color = C.muted) }, onClick = { menu = false; onProfiles() })
+                    HorizontalDivider()
                     DropdownMenuItem(text = { Text(t(lang, "體感瞄準設定 (右搖桿)", "Gyro Aim Settings")) }, onClick = { menu = false; onGyroAim() })
                     DropdownMenuItem(text = { Text(t(lang, "連發與宏設定", "Turbo & Macros")) }, onClick = { menu = false; onMacros() })
                     HorizontalDivider()
@@ -517,6 +529,7 @@ fun SettingsScreen(prefs: Prefs, onBack: () -> Unit) {
 
     var physPad by remember { mutableStateOf(prefs.physicalGamepad) }
     var physDz by remember { mutableFloatStateOf(prefs.physicalDeadzone) }
+    var nintendoSwap by remember { mutableStateOf(prefs.nintendoSwap) }
     var rumbleBoost by remember { mutableFloatStateOf(prefs.rumbleBoost) }
 
     @Composable fun sw(t: String, d: String, v: Boolean, f: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -553,6 +566,7 @@ fun SettingsScreen(prefs: Prefs, onBack: () -> Unit) {
                 Spacer(Modifier.height(10.dp))
                 Text(t(lang, "實體掌機輸入 (ODIN / 藍牙手把)", "PHYSICAL HANDHELD (ODIN / CONTROLLER)"), fontSize = 12.sp, letterSpacing = 1.2.sp, color = C.accent, fontWeight = FontWeight.Bold)
                 sw(t(lang, "啟用實體手柄透傳", "Physical gamepad input"), t(lang, "直接轉發掌機實體搖桿、扳機與按鍵", "Forward built-in Odin / USB / BT buttons & sticks"), physPad) { physPad = it; prefs.physicalGamepad = it }
+                sw(t(lang, "Switch 實體鍵位對調 (A↔B, X↔Y)", "Nintendo Switch button swap"), t(lang, "實體手把 A/B 與 X/Y 互換為 Xbox 位置", "Swap physical A/B and X/Y to match Xbox layout"), nintendoSwap) { nintendoSwap = it; prefs.nintendoSwap = it }
                 if (physPad) {
                     sl(t(lang, "實體搖桿死區", "Physical stick deadzone"), physDz, 0f..0.3f) { physDz = it; prefs.physicalDeadzone = it }
                 }
@@ -683,6 +697,69 @@ fun GyroAimScreen(
                     FilterChip(selected = invY, onClick = { invY = !invY; prefs.gyroAimInvertY = invY }, label = { Text(t(lang, "反轉垂直 Y", "Invert Y")) })
                 }
                 Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun ProfilesScreen(prefs: Prefs, onApplied: () -> Unit, onBack: () -> Unit) {
+    val lang = prefs.lang
+    var tick by remember { mutableIntStateOf(0) }
+    var newName by remember { mutableStateOf("") }
+    val list = remember(tick) { prefs.profiles() }
+    val active = remember(tick) { prefs.activeProfile }
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Header(t(lang, "多組設定檔 (PROFILES)", "PROFILES"), lang, onBack)
+        Row(Modifier.padding(horizontal = 24.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                newName, { newName = it.take(24) }, Modifier.weight(1f), singleLine = true,
+                label = { Text(t(lang, "新增設定檔名稱 (從目前設定建立)", "New profile name (from current settings)")) },
+                placeholder = { Text(t(lang, "例如：FPS 射擊 / RPG 刷寶", "e.g. FPS / Action / RPG")) },
+                shape = RoundedCornerShape(12.dp),
+            )
+            Button(
+                onClick = {
+                    val n = newName.trim().ifBlank { "Profile ${list.size + 1}" }
+                    prefs.saveProfile(prefs.captureProfile(prefs.activeProfile))
+                    prefs.saveProfile(prefs.captureProfile(n))
+                    prefs.activeProfile = n
+                    newName = ""
+                    tick++
+                },
+                Modifier.height(54.dp), shape = RoundedCornerShape(12.dp),
+            ) { Text(t(lang, "+ 建立設定檔", "+ Save New")) }
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(list, key = { it.name }) { pr ->
+                val isCur = pr.name == active
+                Surface(
+                    Modifier.fillMaxWidth().clickable {
+                        prefs.switchProfile(pr.name)
+                        tick++
+                        onApplied()
+                    },
+                    color = C.surface, shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, if (isCur) C.accent else C.rim),
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(pr.name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            val mode = if (pr.padType == 1) "DS4" else "Xbox"
+                            val gyro = if (pr.gyroAimEnabled) " · Gyro(${pr.gyroAimTrigger})" else ""
+                            val sw = if (pr.nintendoSwap) " · SwitchSwap" else ""
+                            Text("${pr.layoutName} · $mode$gyro$sw", color = C.muted, fontSize = 12.sp, fontFamily = Mono)
+                        }
+                        if (isCur) Text(t(lang, "使用中", "ACTIVE"), color = C.accent, fontFamily = Mono, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp))
+                        if (list.size > 1) {
+                            TextButton({ prefs.deleteProfile(pr.name); tick++; onApplied() }) {
+                                Text(t(lang, "刪除", "Delete"), color = C.danger)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

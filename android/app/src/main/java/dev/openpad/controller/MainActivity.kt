@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-private enum class Screen { CONNECT, PLAY, LAYOUTS, EDITOR, SETTINGS, MACROS, GYRO_AIM }
+private enum class Screen { CONNECT, PLAY, LAYOUTS, EDITOR, SETTINGS, MACROS, GYRO_AIM, PROFILES }
 
 class MainActivity : ComponentActivity() {
     private lateinit var prefs: Prefs
@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
                 var settingsFrom by remember { mutableStateOf(Screen.CONNECT) }
                 var macrosFrom by remember { mutableStateOf(Screen.CONNECT) }
                 var gyroFrom by remember { mutableStateOf(Screen.CONNECT) }
+                var profilesFrom by remember { mutableStateOf(Screen.CONNECT) }
                 val conn by client.conn.collectAsState()
 
                 val engine = remember {
@@ -124,11 +125,20 @@ class MainActivity : ComponentActivity() {
                     if (gyroEnabledLive && ((up && screen == Screen.PLAY) || screen == Screen.GYRO_AIM)) ga?.start() else ga?.stop()
                 }
 
+                fun applyActiveProfile() {
+                    layoutName = prefs.activeLayout
+                    gyroEnabledLive = prefs.gyroAimEnabled
+                    gyroAim?.updateTriggerState(0, 0, 0)
+                    syncPadType()
+                    engine.refresh()
+                }
+
                 BackHandler(screen != Screen.CONNECT && screen != Screen.PLAY) {
                     screen = when (screen) {
                         Screen.SETTINGS -> settingsFrom
                         Screen.MACROS -> macrosFrom
                         Screen.GYRO_AIM -> gyroFrom
+                        Screen.PROFILES -> profilesFrom
                         Screen.EDITOR -> Screen.LAYOUTS
                         else -> Screen.CONNECT
                     }
@@ -151,6 +161,7 @@ class MainActivity : ComponentActivity() {
                         onLayouts = { screen = Screen.LAYOUTS },
                         onMacros = { macrosFrom = Screen.CONNECT; screen = Screen.MACROS },
                         onGyroAim = { gyroFrom = Screen.CONNECT; screen = Screen.GYRO_AIM },
+                        onProfiles = { profilesFrom = Screen.CONNECT; screen = Screen.PROFILES },
                         onSettings = { settingsFrom = Screen.CONNECT; screen = Screen.SETTINGS },
                     )
                     Screen.PLAY -> PlayScreen(
@@ -164,6 +175,11 @@ class MainActivity : ComponentActivity() {
                                 syncPadType()
                             }
                         },
+                        onSwitchProfile = { profName ->
+                            prefs.switchProfile(profName)
+                            applyActiveProfile()
+                        },
+                        onProfiles = { profilesFrom = Screen.PLAY; screen = Screen.PROFILES },
                         onEdit = { editing = prefs.layout(layoutName); screen = Screen.EDITOR },
                         onMacros = { macrosFrom = Screen.PLAY; screen = Screen.MACROS },
                         onGyroAim = { gyroFrom = Screen.PLAY; screen = Screen.GYRO_AIM },
@@ -180,6 +196,7 @@ class MainActivity : ComponentActivity() {
                     Screen.SETTINGS -> SettingsScreen(prefs) { syncPadType(); screen = settingsFrom }
                     Screen.MACROS -> MacrosScreen(prefs, macroEngine!!, engine) { screen = macrosFrom }
                     Screen.GYRO_AIM -> GyroAimScreen(prefs, engine, gyroAim!!, onToggleEnabled = { gyroEnabledLive = it }) { screen = gyroFrom }
+                    Screen.PROFILES -> ProfilesScreen(prefs, onApplied = { applyActiveProfile() }) { screen = profilesFrom }
                 }
             }
         }
